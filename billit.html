@@ -496,7 +496,7 @@ var reserves = [];
 var carryOverHistory = []; // deprecated, kept for backward compat
 var periodBudgets = {}; // deprecated, kept for backward compat
 var RUNNING_BALANCE = 344.89; // continuous running balance, starts fresh
-var RUNNING_BALANCE_ANCHOR_DATE = fmtISO(new Date()); // only count transactions from this date forward
+var RUNNING_BALANCE_ANCHOR_DATE = '2000-01-01'; // far past default so all transactions count; overridden by load()
 var depositLog = []; // [{id, label, amount, date, dateISO}]
 // reserve: {id, name, type, targetAmt, savedAmt, perCheck, targetDate, cycle, subId, archived, history[]}
 // type: 'sub' | 'goal' | 'fund'
@@ -722,17 +722,20 @@ function getPaidAmt(pid,b) {
 function getTotalPaid(pid) {
   var t=0;
   bills.forEach(function(b){
-    var pa=getPaidAmt(pid,b);
-    // Check deduct flags per payment
+    var billDefault=b.deduct!==false; // bill-level default
     var p=billPay[pid]&&billPay[pid][b.id]?billPay[pid][b.id]:{};
     var isSplit=b.type==='split'||b.type==='autowdsplit'||b.type==='manualsplit';
     if(isSplit){
       var p1Amt=b.type==='manualsplit'?(b.pay1Amt||b.perPay):b.perPay;
       var p2Amt=b.type==='manualsplit'?(b.pay2Amt||b.perPay):b.perPay;
-      if(p.p1&&p.p1deduct!==false) t+=p1Amt;
-      if(p.p2&&p.p2deduct!==false) t+=p2Amt;
+      // Use per-payment override if explicitly set, otherwise fall back to bill default
+      var p1shouldDeduct=p.p1deduct!==undefined?p.p1deduct:billDefault;
+      var p2shouldDeduct=p.p2deduct!==undefined?p.p2deduct:billDefault;
+      if(p.p1&&p1shouldDeduct) t+=p1Amt;
+      if(p.p2&&p2shouldDeduct) t+=p2Amt;
     } else {
-      if(p.p1&&p.p1deduct!==false) t+=b.perPay;
+      var p1shouldDeduct2=p.p1deduct!==undefined?p.p1deduct:billDefault;
+      if(p.p1&&p1shouldDeduct2) t+=b.perPay;
     }
   });
   subscriptions.forEach(function(s){
@@ -822,18 +825,22 @@ function getRunningBalance(){
   var anchorPid = getPeriodIdxForDate(anchor);
 
   bills.forEach(function(b){
+    var billDefault=b.deduct!==false;
     Object.keys(billPay).forEach(function(pid){
-      if(parseInt(pid) < anchorPid) return; // skip periods before the anchor
+      if(parseInt(pid) < anchorPid) return;
       var p=billPay[pid][b.id];
       if(!p)return;
       var isSplit=b.type==='split'||b.type==='autowdsplit'||b.type==='manualsplit';
       if(isSplit){
         var p1Amt=b.type==='manualsplit'?(b.pay1Amt||b.perPay):b.perPay;
         var p2Amt=b.type==='manualsplit'?(b.pay2Amt||b.perPay):b.perPay;
-        if(p.p1&&p.p1deduct!==false) t-=p1Amt;
-        if(p.p2&&p.p2deduct!==false) t-=p2Amt;
+        var p1sd=p.p1deduct!==undefined?p.p1deduct:billDefault;
+        var p2sd=p.p2deduct!==undefined?p.p2deduct:billDefault;
+        if(p.p1&&p1sd) t-=p1Amt;
+        if(p.p2&&p2sd) t-=p2Amt;
       } else {
-        if(p.p1&&p.p1deduct!==false) t-=b.perPay;
+        var p1sd2=p.p1deduct!==undefined?p.p1deduct:billDefault;
+        if(p.p1&&p1sd2) t-=b.perPay;
       }
     });
   });
@@ -1018,8 +1025,8 @@ function renderBills() {
           (p.p1d?'<div class="pill-date">'+p.p1d+'</div>':'')+
           '<div class="pill-status" style="color:'+(p.p1?'var(--accent)':'var(--muted)')+'">'+
             (p.p1?'&#10003; Paid':'Tap to mark paid')+'</div>'+
-          (p.p1?'<div class="deduct-toggle" onclick="event.stopPropagation();toggleDeduct('+pid+',\''+b.id+'\',1)" style="font-size:9px;margin-top:4px;cursor:pointer;color:'+(p.p1deduct===false?'var(--accent3)':'var(--accent)')+'">'+
-            (p.p1deduct===false?'&#9679; Don’t Deduct':'&#9679; Deduct')+'</div>':'')+
+          (p.p1?'<div class="deduct-toggle" onclick="event.stopPropagation();toggleDeduct('+pid+',\''+b.id+'\',1)" style="font-size:9px;margin-top:4px;cursor:pointer;color:'+((p.p1deduct!==undefined?p.p1deduct:billDeduct)===false?'var(--accent3)':'var(--accent)')+'">'+
+            ((p.p1deduct!==undefined?p.p1deduct:billDeduct)===false?'&#9679; Don’t Deduct':'&#9679; Deduct')+'</div>':'')+
         '</button>'+
         '<button class="pill-btn'+(p.p2?' paid':'')+'" onclick="toggleBP('+pid+',\''+b.id+'\',2)">'+
           '<div class="pill-lbl">Payment 2 of 2</div>'+
@@ -1027,8 +1034,8 @@ function renderBills() {
           (p.p2d?'<div class="pill-date">'+p.p2d+'</div>':'')+
           '<div class="pill-status" style="color:'+(p.p2?'var(--accent)':'var(--muted)')+'">'+
             (p.p2?'&#10003; Paid':'Tap to mark paid')+'</div>'+
-          (p.p2?'<div class="deduct-toggle" onclick="event.stopPropagation();toggleDeduct('+pid+',\''+b.id+'\',2)" style="font-size:9px;margin-top:4px;cursor:pointer;color:'+(p.p2deduct===false?'var(--accent3)':'var(--accent)')+'">'+
-            (p.p2deduct===false?'&#9679; Don’t Deduct':'&#9679; Deduct')+'</div>':'')+
+          (p.p2?'<div class="deduct-toggle" onclick="event.stopPropagation();toggleDeduct('+pid+',\''+b.id+'\',2)" style="font-size:9px;margin-top:4px;cursor:pointer;color:'+((p.p2deduct!==undefined?p.p2deduct:billDeduct)===false?'var(--accent3)':'var(--accent)')+'">'+
+            ((p.p2deduct!==undefined?p.p2deduct:billDeduct)===false?'&#9679; Don’t Deduct':'&#9679; Deduct')+'</div>':'')+
         '</button>';
     } else {
       pillsHtml+=
