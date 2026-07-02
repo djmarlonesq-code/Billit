@@ -559,7 +559,6 @@ function importBackup(file) {
       if (s.periodBudgets) periodBudgets = s.periodBudgets;
       if (typeof s.RUNNING_BALANCE === 'number') RUNNING_BALANCE = s.RUNNING_BALANCE;
       if (s.RUNNING_BALANCE_ANCHOR_DATE) RUNNING_BALANCE_ANCHOR_DATE = s.RUNNING_BALANCE_ANCHOR_DATE;
-    if (s.RUNNING_BALANCE_ANCHOR_DATE) RUNNING_BALANCE_ANCHOR_DATE = s.RUNNING_BALANCE_ANCHOR_DATE;
       if (s.depositLog) depositLog = s.depositLog;
       save();
       fullRender();
@@ -596,8 +595,14 @@ function renderBackupStatus() {
 
 function save() {
   try {
-    localStorage.setItem('billit_v4', JSON.stringify({BUDGET:BUDGET,startDate:START_DATE.toISOString(),bills:bills,subscriptions:subscriptions,billPay:billPay,subPay:subPay,expenses:expenses,categories:categories,reserves:reserves,carryOverHistory:carryOverHistory,periodBudgets:periodBudgets,RUNNING_BALANCE:RUNNING_BALANCE,depositLog:depositLog,RUNNING_BALANCE_ANCHOR_DATE:RUNNING_BALANCE_ANCHOR_DATE}));
-  } catch(e) {}
+    var data = JSON.stringify({BUDGET:BUDGET,startDate:START_DATE.toISOString(),bills:bills,subscriptions:subscriptions,billPay:billPay,subPay:subPay,expenses:expenses,categories:categories,reserves:reserves,carryOverHistory:carryOverHistory,periodBudgets:periodBudgets,RUNNING_BALANCE:RUNNING_BALANCE,depositLog:depositLog,RUNNING_BALANCE_ANCHOR_DATE:RUNNING_BALANCE_ANCHOR_DATE});
+    localStorage.setItem('billit_v4', data);
+  } catch(e) {
+    // Show visible error if save fails (e.g. storage quota exceeded)
+    var msg = e && e.name === 'QuotaExceededError' ? 'Storage full — export a backup now!' : 'Save error: '+e.message;
+    setTimeout(function(){ toast(msg); }, 100);
+    console.error('Save failed:', e);
+  }
 }
 
 function load() {
